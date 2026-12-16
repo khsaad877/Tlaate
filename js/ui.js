@@ -7,6 +7,8 @@ import {
 } from './themes.js';
 
 const EMOJI_OPTIONS = ['📁', '🌊', '⛰️', '🏕️', '🍽️', '🎣', '🏙️', '🚗', '☕', '🍲', '🌙', '🧭'];
+const LS_KEY_CODE = 'tlaate_access_key';
+const LS_MANAGER_PIN = 'tlaate_manager_pin';
 
 export class UI {
   constructor(store) {
@@ -15,10 +17,77 @@ export class UI {
     this.selectedItemType = 'checklist';
     this.pendingConfirmAction = null;
 
+    this.initAuthFromUrlAndStorage();
     this.cacheElements();
     this.bindEvents();
     this.initEmojiPicker();
     this.initPresetColors();
+  }
+
+  initAuthFromUrlAndStorage() {
+    const params = new URLSearchParams(window.location.search);
+    const urlKey = params.get('key');
+    if (urlKey) {
+      const normalized = urlKey.trim().toLowerCase();
+      localStorage.setItem(LS_KEY_CODE, normalized);
+      this.savedAccessKey = normalized;
+    } else {
+      this.savedAccessKey = localStorage.getItem(LS_KEY_CODE) || null;
+    }
+    this.savedManagerPin = localStorage.getItem(LS_MANAGER_PIN) || null;
+  }
+
+  getPermissions() {
+    const isManager = Boolean(
+      this.store.managerPin && this.savedManagerPin === this.store.managerPin
+    );
+    const activeKey = !isManager && this.savedAccessKey
+      ? this.store.accessKeys.find((k) => k.code === this.savedAccessKey) || null
+      : null;
+
+    const canEditIn = (folderId) => {
+      if (isManager) return true;
+      if (!activeKey) return false;
+      if (activeKey.role === 'edit_all') return true;
+      if (activeKey.role === 'edit_folder') {
+        return this.store.isFolderDescendantOrSelf(folderId, activeKey.allowedFolderId);
+      }
+      return false;
+    };
+
+    return {
+      isManager,
+      activeKey,
+      canManagePermissions: isManager,
+      canResetSeed: isManager,
+      canAddFolderIn: (folderId) => canEditIn(folderId),
+      canAddItemIn: (folderId) => Boolean(folderId) && canEditIn(folderId),
+      canEditFolder: (folder) => {
+        if (isManager) return true;
+        if (!activeKey) return false;
+        if (activeKey.role === 'edit_all') return true;
+        if (activeKey.role === 'edit_folder') {
+          return (
+            folder.id !== activeKey.allowedFolderId &&
+            this.store.isFolderDescendantOrSelf(folder.id, activeKey.allowedFolderId)
+          );
+        }
+        return false;
+      },
+      canDeleteFolder: (folder) => {
+        if (isManager) return true;
+        if (!activeKey) return false;
+        if (activeKey.role === 'edit_all') return folder.parentId !== null;
+        if (activeKey.role === 'edit_folder') {
+          return (
+            folder.id !== activeKey.allowedFolderId &&
+            this.store.isFolderDescendantOrSelf(folder.id, activeKey.allowedFolderId)
+          );
+        }
+        return false;
+      },
+      canEditItemIn: (folderId) => Boolean(folderId) && canEditIn(folderId),
+    };
   }
 
   cacheElements() {
@@ -36,6 +105,32 @@ export class UI {
     this.resetDataBtn = document.getElementById('reset-data-btn');
     this.cloudStatusEl = document.getElementById('cloud-status');
     this.cloudStatusTextEl = document.getElementById('cloud-status-text');
+    this.roleBadgeEl = document.getElementById('role-badge');
+    this.roleBadgeTextEl = document.getElementById('role-badge-text');
+    this.roleExitBtn = document.getElementById('role-exit-btn');
+    this.openPermissionsBtn = document.getElementById('open-permissions-btn');
+    this.managerModeBtn = document.getElementById('manager-mode-btn');
+
+    // Manager Modal
+    this.managerModalEl = document.getElementById('manager-modal');
+    this.managerModalTitleEl = document.getElementById('manager-modal-title');
+    this.managerModalDescEl = document.getElementById('manager-modal-desc');
+    this.managerFormEl = document.getElementById('manager-form');
+    this.managerPinInput = document.getElementById('manager-pin-input');
+    this.managerPinErrorEl = document.getElementById('manager-pin-error');
+
+    // Permissions Modal
+    this.permissionsModalEl = document.getElementById('permissions-modal');
+    this.accessKeyFormEl = document.getElementById('access-key-form');
+    this.keyIdInput = document.getElementById('key-id-input');
+    this.keyNameInput = document.getElementById('key-name-input');
+    this.keyCodeInput = document.getElementById('key-code-input');
+    this.keyRoleSelect = document.getElementById('key-role-select');
+    this.keyFolderGroup = document.getElementById('key-folder-group');
+    this.keyFolderSelect = document.getElementById('key-folder-select');
+    this.keyCancelEditBtn = document.getElementById('key-cancel-edit-btn');
+    this.keySubmitBtn = document.getElementById('key-submit-btn');
+    this.accessKeysListEl = document.getElementById('access-keys-list');
 
     // FAB
     this.fabToggleBtn = document.getElementById('fab-toggle');
@@ -154,6 +249,29 @@ export class UI {
       }
       this.closeModal('confirm-modal');
     });
+
+    this.managerModeBtn.addEventListener('click', () => this.openManagerModal());
+    this.managerFormEl.addEventListener('submit', (e) => this.handleManagerSubmit(e));
+
+    this.openPermissionsBtn.addEventListener('click', () => this.openPermissionsModal());
+    this.keyRoleSelect.addEventListener('change', () => {
+      this.keyFolderGroup.classList.toggle('hidden', this.keyRoleSelect.value !== 'edit_folder');
+    });
+    this.accessKeyFormEl.addEventListener('submit', (e) => this.handleAccessKeySubmit(e));
+    this.keyCancelEditBtn.addEventListener('click', () => this.resetAccessKeyForm());
+
+    this.roleExitBtn.addEventListener('click', () => {
+      localStorage.removeItem(LS_MANAGER_PIN);
+      localStorage.removeItem(LS_KEY_CODE);
+      this.savedManagerPin = null;
+      this.savedAccessKey = null;
+      if (window.location.search.includes('key=')) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('key');
+        window.history.replaceState({}, '', url.toString());
+      }
+      this.render();
+    });
   }
 
   initEmojiPicker() {
@@ -215,6 +333,7 @@ export class UI {
   render() {
     const currentId = this.store.currentFolderId;
     const foldersById = this.store.getFoldersByIdMap();
+    const perms = this.getPermissions();
 
     // Apply dynamic theme
     const theme = currentId
@@ -222,21 +341,52 @@ export class UI {
       : DEFAULT_THEME;
     applyTheme(theme);
 
-    // Show/hide "Add Item" in FAB (items belong inside folders)
-    this.fabAddItemBtn.classList.toggle('hidden', !currentId);
+    this.renderRoleBadge(perms);
+
+    // Show/hide FAB & its options based on permissions
+    const canAddFolder = perms.canAddFolderIn(currentId);
+    const canAddItem = perms.canAddItemIn(currentId);
+    this.fabToggleBtn.classList.toggle('hidden', !canAddFolder && !canAddItem);
+    this.fabAddFolderBtn.classList.toggle('hidden', !canAddFolder);
+    this.fabAddItemBtn.classList.toggle('hidden', !canAddItem);
+    this.resetDataBtn.classList.toggle('hidden', !perms.canResetSeed);
 
     this.renderBreadcrumbs(currentId);
-    this.renderFolderBanner(currentId);
+    this.renderFolderBanner(currentId, perms);
 
     const childFolders = this.store.getChildFolders(currentId);
     const items = currentId ? this.store.getItems(currentId) : [];
 
     this.renderProgressBar(items);
-    this.renderFolders(childFolders, foldersById);
-    this.renderItems(items);
+    this.renderFolders(childFolders, foldersById, perms);
+    this.renderItems(items, currentId, perms);
 
     const isEmpty = childFolders.length === 0 && items.length === 0;
     this.emptyStateEl.classList.toggle('hidden', !isEmpty);
+
+    if (!this.permissionsModalEl.classList.contains('hidden')) {
+      this.renderAccessKeysList();
+    }
+  }
+
+  renderRoleBadge(perms) {
+    this.roleBadgeEl.classList.remove('manager', 'editor');
+    this.openPermissionsBtn.classList.toggle('hidden', !perms.canManagePermissions);
+
+    if (perms.isManager) {
+      this.roleBadgeEl.classList.add('manager');
+      this.roleBadgeTextEl.textContent = 'قائد 👑';
+      this.roleExitBtn.classList.remove('hidden');
+    } else if (perms.activeKey) {
+      if (perms.activeKey.role !== 'view') {
+        this.roleBadgeEl.classList.add('editor');
+      }
+      this.roleBadgeTextEl.textContent = `صلاحية: ${perms.activeKey.name}`;
+      this.roleExitBtn.classList.remove('hidden');
+    } else {
+      this.roleBadgeTextEl.textContent = 'مشاهدة فقط';
+      this.roleExitBtn.classList.add('hidden');
+    }
   }
 
   renderBreadcrumbs(currentId) {
@@ -265,7 +415,7 @@ export class UI {
     });
   }
 
-  renderFolderBanner(currentId) {
+  renderFolderBanner(currentId, perms) {
     if (!currentId) {
       this.folderBannerEl.classList.add('hidden');
       this.folderBannerEl.innerHTML = '';
@@ -275,6 +425,9 @@ export class UI {
     const folder = this.store.getFolder(currentId);
     if (!folder) return;
 
+    const canEdit = perms.canEditFolder(folder);
+    const canDelete = perms.canDeleteFolder(folder);
+
     this.folderBannerEl.classList.remove('hidden');
     this.folderBannerEl.innerHTML = `
       <div class="folder-banner-info">
@@ -282,15 +435,15 @@ export class UI {
         <h2 class="folder-banner-title">${this.escapeHtml(folder.name)}</h2>
       </div>
       <div class="folder-banner-actions">
-        <button type="button" class="icon-btn" title="تعديل المجلد" id="banner-edit-folder">✏️</button>
-        <button type="button" class="icon-btn danger" title="حذف المجلد" id="banner-delete-folder">🗑️</button>
+        ${canEdit ? '<button type="button" class="icon-btn" title="تعديل المجلد" id="banner-edit-folder">✏️</button>' : ''}
+        ${canDelete ? '<button type="button" class="icon-btn danger" title="حذف المجلد" id="banner-delete-folder">🗑️</button>' : ''}
       </div>
     `;
 
-    document.getElementById('banner-edit-folder').addEventListener('click', () => {
+    document.getElementById('banner-edit-folder')?.addEventListener('click', () => {
       this.openFolderModal(folder);
     });
-    document.getElementById('banner-delete-folder').addEventListener('click', () => {
+    document.getElementById('banner-delete-folder')?.addEventListener('click', () => {
       this.confirmDeleteFolder(folder);
     });
   }
@@ -311,13 +464,15 @@ export class UI {
     this.progressFillEl.style.width = `${pct}%`;
   }
 
-  renderFolders(folders, foldersById) {
+  renderFolders(folders, foldersById, perms) {
     this.foldersSectionEl.classList.toggle('hidden', folders.length === 0);
     this.foldersGridEl.innerHTML = '';
 
     for (const folder of folders) {
       const folderTheme = resolveFolderTheme(folder.id, foldersById);
       const count = this.store.getFolderDirectCount(folder.id);
+      const canEdit = perms.canEditFolder(folder);
+      const canDelete = perms.canDeleteFolder(folder);
 
       const card = document.createElement('div');
       card.className = 'folder-card';
@@ -329,8 +484,8 @@ export class UI {
         <div class="folder-card-top">
           <span class="folder-emoji">${folder.emoji}</span>
           <div class="folder-card-actions">
-            <button type="button" class="icon-btn edit-folder-btn" title="تعديل">✏️</button>
-            <button type="button" class="icon-btn danger delete-folder-btn" title="حذف">🗑️</button>
+            ${canEdit ? '<button type="button" class="icon-btn edit-folder-btn" title="تعديل">✏️</button>' : ''}
+            ${canDelete ? '<button type="button" class="icon-btn danger delete-folder-btn" title="حذف">🗑️</button>' : ''}
           </div>
         </div>
         <h3 class="folder-name">${this.escapeHtml(folder.name)}</h3>
@@ -342,11 +497,11 @@ export class UI {
         this.navigateTo(folder.id);
       });
 
-      card.querySelector('.edit-folder-btn').addEventListener('click', () => {
+      card.querySelector('.edit-folder-btn')?.addEventListener('click', () => {
         this.openFolderModal(folder);
       });
 
-      card.querySelector('.delete-folder-btn').addEventListener('click', () => {
+      card.querySelector('.delete-folder-btn')?.addEventListener('click', () => {
         this.confirmDeleteFolder(folder);
       });
 
@@ -354,9 +509,10 @@ export class UI {
     }
   }
 
-  renderItems(items) {
+  renderItems(items, currentId, perms) {
     this.itemsSectionEl.classList.toggle('hidden', items.length === 0);
     this.itemsListEl.innerHTML = '';
+    const canEdit = perms.canEditItemIn(currentId);
 
     for (const item of items) {
       const card = document.createElement('div');
@@ -366,7 +522,7 @@ export class UI {
       if (item.type === 'checklist') {
         bodyHtml = `
           <label class="item-checklist-row">
-            <input type="checkbox" class="item-checkbox" ${item.checked ? 'checked' : ''} />
+            <input type="checkbox" class="item-checkbox" ${item.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
             <span class="item-title ${item.checked ? 'checked' : ''}">${this.escapeHtml(item.title)}</span>
           </label>
         `;
@@ -390,27 +546,26 @@ export class UI {
 
       card.innerHTML = `
         <div class="item-main">${bodyHtml}</div>
+        ${canEdit ? `
         <div class="item-actions">
           <button type="button" class="icon-btn edit-item-btn" title="تعديل">✏️</button>
           <button type="button" class="icon-btn danger delete-item-btn" title="حذف">🗑️</button>
-        </div>
+        </div>` : ''}
       `;
 
       const checkbox = card.querySelector('.item-checkbox');
-      if (checkbox) {
+      if (checkbox && canEdit) {
         checkbox.addEventListener('change', () => {
           this.store.toggleItem(item.id);
-          this.render();
         });
       }
 
-      card.querySelector('.edit-item-btn').addEventListener('click', () => {
+      card.querySelector('.edit-item-btn')?.addEventListener('click', () => {
         this.openItemModal(item);
       });
 
-      card.querySelector('.delete-item-btn').addEventListener('click', () => {
+      card.querySelector('.delete-item-btn')?.addEventListener('click', () => {
         this.store.deleteItem(item.id);
-        this.render();
       });
 
       this.itemsListEl.appendChild(card);
@@ -562,6 +717,154 @@ export class UI {
     this.confirmMessageEl.textContent = message;
     this.pendingConfirmAction = onConfirm;
     this.confirmModalEl.classList.remove('hidden');
+  }
+
+  openManagerModal() {
+    this.managerPinInput.value = '';
+    this.managerPinErrorEl.classList.add('hidden');
+    if (!this.store.managerPin) {
+      this.managerModalTitleEl.textContent = 'تعيين رمز القائد السري';
+      this.managerModalDescEl.textContent = 'لم يتم تعيين رمز القائد بعد. أدخل رمزاً سرياً جديداً لحفظه في السحابة.';
+    } else {
+      this.managerModalTitleEl.textContent = 'تفعيل وضع القائد';
+      this.managerModalDescEl.textContent = 'أدخل رمز القائد السري للحصول على كامل الصلاحيات وإدارة مفاتيح الوصول.';
+    }
+    this.managerModalEl.classList.remove('hidden');
+    this.managerPinInput.focus();
+  }
+
+  async handleManagerSubmit(e) {
+    e.preventDefault();
+    const pin = this.managerPinInput.value.trim();
+    if (!pin) return;
+
+    if (!this.store.managerPin) {
+      await this.store.setManagerPin(pin);
+      localStorage.setItem(LS_MANAGER_PIN, pin);
+      this.savedManagerPin = pin;
+      this.closeModal('manager-modal');
+      this.render();
+    } else if (pin === this.store.managerPin) {
+      localStorage.setItem(LS_MANAGER_PIN, pin);
+      this.savedManagerPin = pin;
+      this.closeModal('manager-modal');
+      this.render();
+    } else {
+      this.managerPinErrorEl.classList.remove('hidden');
+    }
+  }
+
+  openPermissionsModal() {
+    this.resetAccessKeyForm();
+    this.populateFolderSelect();
+    this.renderAccessKeysList();
+    this.permissionsModalEl.classList.remove('hidden');
+  }
+
+  populateFolderSelect() {
+    this.keyFolderSelect.innerHTML = '';
+    for (const f of this.store.data.folders) {
+      const opt = document.createElement('option');
+      opt.value = f.id;
+      opt.textContent = `${f.emoji} ${f.name}`;
+      this.keyFolderSelect.appendChild(opt);
+    }
+  }
+
+  resetAccessKeyForm() {
+    this.keyIdInput.value = '';
+    this.keyNameInput.value = '';
+    this.keyCodeInput.value = '';
+    this.keyRoleSelect.value = 'view';
+    this.keyFolderGroup.classList.add('hidden');
+    this.keySubmitBtn.textContent = 'إضافة مفتاح';
+    this.keyCancelEditBtn.classList.add('hidden');
+  }
+
+  async handleAccessKeySubmit(e) {
+    e.preventDefault();
+    const id = this.keyIdInput.value;
+    const payload = {
+      name: this.keyNameInput.value,
+      code: this.keyCodeInput.value,
+      role: this.keyRoleSelect.value,
+      allowedFolderId: this.keyFolderSelect.value,
+    };
+
+    if (id) {
+      await this.store.updateAccessKey(id, payload);
+    } else {
+      await this.store.addAccessKey(payload);
+    }
+    this.resetAccessKeyForm();
+  }
+
+  renderAccessKeysList() {
+    this.accessKeysListEl.innerHTML = '';
+    if (this.store.accessKeys.length === 0) {
+      this.accessKeysListEl.innerHTML = '<p class="form-hint">لا توجد مفاتيح وصول مضافة حالياً.</p>';
+      return;
+    }
+
+    const foldersById = this.store.getFoldersByIdMap();
+    const roleLabels = {
+      view: 'مشاهدة فقط',
+      edit_all: 'تعديل الكل',
+      edit_folder: 'تعديل مجلد محدد',
+    };
+
+    for (const k of this.store.accessKeys) {
+      const folderName = k.role === 'edit_folder' && k.allowedFolderId && foldersById[k.allowedFolderId]
+        ? ` (${foldersById[k.allowedFolderId].name})`
+        : '';
+
+      const card = document.createElement('div');
+      card.className = 'access-key-card';
+      card.innerHTML = `
+        <div class="access-key-info">
+          <div class="access-key-name">${this.escapeHtml(k.name)}</div>
+          <div class="access-key-meta">الرمز: <code>${this.escapeHtml(k.code)}</code> • ${roleLabels[k.role] || k.role}${this.escapeHtml(folderName)}</div>
+        </div>
+        <div class="access-key-actions">
+          <button type="button" class="copy-link-btn">نسخ الرابط المباشر</button>
+          <button type="button" class="icon-btn edit-key-btn" title="تعديل">✏️</button>
+          <button type="button" class="icon-btn danger delete-key-btn" title="حذف">🗑️</button>
+        </div>
+      `;
+
+      const copyBtn = card.querySelector('.copy-link-btn');
+      copyBtn.addEventListener('click', async () => {
+        const link = `${window.location.origin}/?key=${encodeURIComponent(k.code)}`;
+        try {
+          await navigator.clipboard.writeText(link);
+          copyBtn.textContent = 'تم النسخ ✓';
+          setTimeout(() => {
+            copyBtn.textContent = 'نسخ الرابط المباشر';
+          }, 1500);
+        } catch {
+          prompt('انسخ الرابط المباشر:', link);
+        }
+      });
+
+      card.querySelector('.edit-key-btn').addEventListener('click', () => {
+        this.keyIdInput.value = k.id;
+        this.keyNameInput.value = k.name;
+        this.keyCodeInput.value = k.code;
+        this.keyRoleSelect.value = k.role;
+        this.keyFolderGroup.classList.toggle('hidden', k.role !== 'edit_folder');
+        if (k.allowedFolderId) {
+          this.keyFolderSelect.value = k.allowedFolderId;
+        }
+        this.keySubmitBtn.textContent = 'حفظ التعديل';
+        this.keyCancelEditBtn.classList.remove('hidden');
+      });
+
+      card.querySelector('.delete-key-btn').addEventListener('click', () => {
+        this.store.deleteAccessKey(k.id);
+      });
+
+      this.accessKeysListEl.appendChild(card);
+    }
   }
 
   closeModal(modalId) {

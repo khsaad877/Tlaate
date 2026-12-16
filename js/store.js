@@ -142,9 +142,13 @@ export function getSeedData() {
 export class Store {
   constructor() {
     this.data = { folders: [], items: [] };
+    this.accessKeys = [];
+    this.managerPin = null;
     this.currentFolderId = null;
     this.foldersCol = collection(db, 'folders');
     this.itemsCol = collection(db, 'items');
+    this.accessKeysCol = collection(db, 'access_keys');
+    this.managerDocRef = doc(db, 'settings', 'manager');
     this.unsubscribers = [];
   }
 
@@ -185,7 +189,29 @@ export class Store {
       }
     );
 
-    this.unsubscribers = [unsubFolders, unsubItems];
+    const unsubManager = onSnapshot(
+      this.managerDocRef,
+      (snapshot) => {
+        this.managerPin = snapshot.exists() ? snapshot.data().pin || null : null;
+        onUpdate?.();
+      },
+      (error) => {
+        console.error('Firestore manager listener error:', error);
+      }
+    );
+
+    const unsubKeys = onSnapshot(
+      this.accessKeysCol,
+      (snapshot) => {
+        this.accessKeys = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        onUpdate?.();
+      },
+      (error) => {
+        console.error('Firestore access_keys listener error:', error);
+      }
+    );
+
+    this.unsubscribers = [unsubFolders, unsubItems, unsubManager, unsubKeys];
   }
 
   async resetToSeed() {
@@ -335,5 +361,47 @@ export class Store {
 
   async deleteItem(id) {
     await deleteDoc(doc(this.itemsCol, id));
+  }
+
+  async setManagerPin(pin) {
+    await setDoc(this.managerDocRef, { pin });
+  }
+
+  async addAccessKey({ name, code, role, allowedFolderId }) {
+    const id = createId('k');
+    const payload = {
+      name: name.trim(),
+      code: code.trim().toLowerCase(),
+      role,
+      allowedFolderId: role === 'edit_folder' ? allowedFolderId || null : null,
+    };
+    await setDoc(doc(this.accessKeysCol, id), payload);
+    return { id, ...payload };
+  }
+
+  async updateAccessKey(id, { name, code, role, allowedFolderId }) {
+    await updateDoc(doc(this.accessKeysCol, id), {
+      name: name.trim(),
+      code: code.trim().toLowerCase(),
+      role,
+      allowedFolderId: role === 'edit_folder' ? allowedFolderId || null : null,
+    });
+  }
+
+  async deleteAccessKey(id) {
+    await deleteDoc(doc(this.accessKeysCol, id));
+  }
+
+  isFolderDescendantOrSelf(folderId, targetRootId) {
+    if (!folderId || !targetRootId) return false;
+    const map = this.getFoldersByIdMap();
+    let current = map[folderId];
+    const visited = new Set();
+    while (current && !visited.has(current.id)) {
+      if (current.id === targetRootId) return true;
+      visited.add(current.id);
+      current = current.parentId ? map[current.parentId] : null;
+    }
+    return false;
   }
 }

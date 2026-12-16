@@ -59,7 +59,154 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--theme-bg);
+  border: 1px solid var(--theme-border);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--theme-text);
+}
+
+.role-badge.manager {
+  background: #FEF3C7;
+  border-color: #FDE68A;
+  color: #92400E;
+}
+
+.role-badge.editor {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1E40AF;
+}
+
+.role-exit-btn {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.75rem;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.header-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--theme-primary);
+  background: var(--theme-primary);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.header-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-bg);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+}
+
+.header-icon-btn:hover {
+  border-color: var(--theme-accent);
+}
+
+.form-error {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: #DC2626;
+  font-weight: 600;
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.modal-divider {
+  border: none;
+  border-top: 1px solid var(--theme-border);
+  margin: 18px 0 14px;
+}
+
+.access-keys-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.access-key-card {
+  background: var(--theme-bg);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.access-key-info {
+  min-width: 0;
+}
+
+.access-key-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--theme-text);
+}
+
+.access-key-meta {
+  font-size: 0.76rem;
+  color: var(--theme-muted);
+  margin-top: 2px;
+}
+
+.access-key-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.copy-link-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-surface);
+  color: var(--theme-primary);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.copy-link-btn:hover {
+  border-color: var(--theme-accent);
 }
 
 .cloud-status {

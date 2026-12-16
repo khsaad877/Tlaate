@@ -62,9 +62,21 @@
             <p class="brand-subtitle">عزبتك، وجهاتك، ومطاعمك المفضلة في مكان واحد</p>
           </div>
         </a>
-        <div id="cloud-status" class="cloud-status connecting" aria-live="polite">
-          <span class="cloud-dot" aria-hidden="true"></span>
-          <span id="cloud-status-text">جاري الاتصال...</span>
+        <div class="header-actions">
+          <div id="role-badge" class="role-badge">
+            <span id="role-badge-text">مشاهدة فقط</span>
+            <button id="role-exit-btn" type="button" class="role-exit-btn hidden" title="خروج من الصلاحية">✕</button>
+          </div>
+          <button id="open-permissions-btn" type="button" class="header-btn hidden" title="إدارة الصلاحيات">
+            🔑 الصلاحيات
+          </button>
+          <button id="manager-mode-btn" type="button" class="header-icon-btn" title="وضع القائد">
+            👑
+          </button>
+          <div id="cloud-status" class="cloud-status connecting" aria-live="polite">
+            <span class="cloud-dot" aria-hidden="true"></span>
+            <span id="cloud-status-text">جاري الاتصال...</span>
+          </div>
         </div>
       </div>
     </header>
@@ -259,6 +271,83 @@
           <button type="submit" class="btn btn-primary">حفظ العنصر</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Manager PIN Modal -->
+  <div id="manager-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="manager-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="manager-modal-title" class="modal-title">وضع القائد</h3>
+        <button type="button" class="modal-close" data-close-modal="manager-modal" aria-label="إغلاق">✕</button>
+      </div>
+      <form id="manager-form" class="modal-body">
+        <p id="manager-modal-desc" class="form-hint"></p>
+        <div class="form-group">
+          <label for="manager-pin-input" class="form-label">رمز القائد السري</label>
+          <input
+            id="manager-pin-input"
+            type="password"
+            class="form-input"
+            placeholder="أدخل الرمز السري..."
+            required
+            dir="ltr"
+          />
+        </div>
+        <p id="manager-pin-error" class="form-error hidden">الرمز السري غير صحيح</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="manager-modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">تفعيل</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Permissions Management Modal (Manager Only) -->
+  <div id="permissions-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="permissions-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="permissions-modal-title" class="modal-title">🔑 إدارة الصلاحيات</h3>
+        <button type="button" class="modal-close" data-close-modal="permissions-modal" aria-label="إغلاق">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="access-key-form" class="access-key-form">
+          <input type="hidden" id="key-id-input" />
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="key-name-input" class="form-label">الاسم / القروب</label>
+              <input id="key-name-input" type="text" class="form-input" placeholder="مثال: قروب الهدا" required />
+            </div>
+            <div class="form-group">
+              <label for="key-code-input" class="form-label">الرمز (إنجليزي)</label>
+              <input id="key-code-input" type="text" class="form-input" placeholder="hada" required dir="ltr" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="key-role-select" class="form-label">نوع الصلاحية</label>
+            <select id="key-role-select" class="form-input">
+              <option value="view">مشاهدة فقط</option>
+              <option value="edit_all">تعديل وإضافة في كل التطبيق</option>
+              <option value="edit_folder">تعديل وإضافة داخل مجلد محدد فقط</option>
+            </select>
+          </div>
+
+          <div class="form-group hidden" id="key-folder-group">
+            <label for="key-folder-select" class="form-label">المجلد المسموح</label>
+            <select id="key-folder-select" class="form-input"></select>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" id="key-cancel-edit-btn" class="btn btn-secondary hidden">إلغاء التعديل</button>
+            <button type="submit" class="btn btn-primary" id="key-submit-btn">إضافة مفتاح</button>
+          </div>
+        </form>
+
+        <hr class="modal-divider" />
+        <h4 class="section-title" style="margin-bottom: 10px;">مفاتيح الوصول الحالية</h4>
+        <div id="access-keys-list" class="access-keys-list"></div>
+      </div>
     </div>
   </div>
 
