@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>طلعاتي — عزبتك، وجهاتك، ومطاعمك المفضلة</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header with SVG Logo -->
+    <header class="app-header">
+      <div class="header-inner">
+        <a href="#" id="logo-home-btn" class="brand" aria-label="العودة إلى الرئيسية">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <!-- Map Pin / Location Marker -->
+              <path
+                d="M24 4C15.163 4 8 11.163 8 20c0 10.5 13.2 22.1 15.1 23.7a1.4 1.4 0 0 0 1.8 0C26.8 42.1 40 30.5 40 20c0-8.837-7.163-16-16-16Z"
+                fill="var(--theme-primary)"
+              />
+              <!-- Tent -->
+              <path
+                d="M24 12L15.5 24.5H32.5L24 12Z"
+                fill="#FFFFFF"
+                fill-opacity="0.95"
+              />
+              <path
+                d="M24 16.5L20.5 24.5H27.5L24 16.5Z"
+                fill="var(--theme-accent)"
+              />
+              <!-- Sea Wave -->
+              <path
+                d="M14 28.5C16.5 26.8 19 26.8 21.5 28.5C24 30.2 26.5 30.2 29 28.5C30.8 27.3 32.5 27.1 34 27.7"
+                stroke="#FFFFFF"
+                stroke-width="2.2"
+                stroke-linecap="round"
+              />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1 class="brand-title">طلعاتي</h1>
+            <p class="brand-subtitle">عزبتك، وجهاتك، ومطاعمك المفضلة في مكان واحد</p>
+          </div>
+        </a>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="app-main">
+      <!-- Breadcrumbs -->
+      <nav id="breadcrumbs" class="breadcrumbs" aria-label="مسار التنقل"></nav>
+
+      <!-- Current Folder Header & Actions -->
+      <section id="folder-banner" class="folder-banner hidden"></section>
+
+      <!-- Checklist Progress Bar -->
+      <section id="progress-section" class="progress-section hidden" aria-label="نسبة الجاهزية">
+        <div class="progress-header">
+          <span class="progress-label">جاهزية الأغراض</span>
+          <span id="progress-stats" class="progress-stats">0 / 0 (0%)</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </section>
+
+      <!-- Folders Grid -->
+      <section id="folders-section" class="content-section">
+        <div class="section-header">
+          <h2 id="folders-heading" class="section-title">المجلدات</h2>
+        </div>
+        <div id="folders-grid" class="folders-grid"></div>
+      </section>
+
+      <!-- Items List -->
+      <section id="items-section" class="content-section hidden">
+        <div class="section-header">
+          <h2 class="section-title">العناصر</h2>
+        </div>
+        <div id="items-list" class="items-list"></div>
+      </section>
+
+      <!-- Empty State -->
+      <div id="empty-state" class="empty-state hidden">
+        <div class="empty-icon">🧭</div>
+        <h3 class="empty-title">المجلد فارغ حالياً</h3>
+        <p class="empty-desc">اضغط على زر (+) في الأسفل لإضافة مجلد فرعي أو غرض أو مكان أو ملاحظة.</p>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+      <button id="reset-data-btn" type="button" class="reset-btn">
+        استعادة البيانات الافتراضية
+      </button>
+    </footer>
+  </div>
+
+  <!-- Floating Action Button & Menu -->
+  <div class="fab-container">
+    <div id="fab-menu" class="fab-menu hidden" role="menu">
+      <button id="fab-add-folder" type="button" class="fab-menu-item" role="menuitem">
+        <span class="fab-menu-icon">📁</span>
+        <span>مجلد جديد</span>
+      </button>
+      <button id="fab-add-item" type="button" class="fab-menu-item" role="menuitem">
+        <span class="fab-menu-icon">✨</span>
+        <span>عنصر جديد</span>
+      </button>
+    </div>
+    <button
+      id="fab-toggle"
+      type="button"
+      class="fab-btn"
+      aria-label="إضافة جديد"
+      aria-expanded="false"
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Folder Modal (Create / Edit) -->
+  <div id="folder-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="folder-modal-title" class="modal-title">مجلد جديد</h3>
+        <button type="button" class="modal-close" data-close-modal="folder-modal" aria-label="إغلاق">✕</button>
+      </div>
+      <form id="folder-form" class="modal-body">
+        <input type="hidden" id="folder-id-input" />
+        <div class="form-group">
+          <label for="folder-name-input" class="form-label">اسم المجلد</label>
+          <input
+            id="folder-name-input"
+            type="text"
+            class="form-input"
+            placeholder="مثال: رحلة البحر، كشتة الصمان..."
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">الأيقونة</label>
+          <div id="emoji-picker" class="emoji-picker"></div>
+          <input
+            id="folder-emoji-input"
+            type="text"
+            class="form-input emoji-custom-input"
+            placeholder="أو اكتب أي إيموجي هنا"
+            maxlength="4"
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">ثيم المجلد</label>
+          <p class="form-hint" id="theme-inherit-hint">يرث لون المجلد الأب تلقائياً ما لم تختر لوناً مخصصاً.</p>
+          <div id="preset-colors" class="preset-colors"></div>
+          <div class="custom-color-row">
+            <label for="custom-color-picker" class="custom-color-label">لون مخصص:</label>
+            <input id="custom-color-picker" type="color" class="color-picker-input" value="#0F172A" />
+            <input
+              id="custom-hex-input"
+              type="text"
+              class="form-input hex-input"
+              placeholder="#0F172A"
+              maxlength="7"
+              dir="ltr"
+            />
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="folder-modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ المجلد</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Item Modal (Create / Edit) -->
+  <div id="item-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="item-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="item-modal-title" class="modal-title">عنصر جديد</h3>
+        <button type="button" class="modal-close" data-close-modal="item-modal" aria-label="إغلاق">✕</button>
+      </div>
+      <form id="item-form" class="modal-body">
+        <input type="hidden" id="item-id-input" />
+        <div class="form-group">
+          <label class="form-label">نوع العنصر</label>
+          <div id="item-type-tabs" class="type-tabs">
+            <button type="button" class="type-tab active" data-type="checklist">✅ غرض / تجهيز</button>
+            <button type="button" class="type-tab" data-type="place">📍 مطعم / مكان</button>
+            <button type="button" class="type-tab" data-type="note">📝 ملاحظة / طبخة</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="item-title-input" class="form-label" id="item-title-label">اسم الغرض</label>
+          <input
+            id="item-title-input"
+            type="text"
+            class="form-input"
+            placeholder="أدخل العنوان..."
+            required
+          />
+        </div>
+
+        <div class="form-group hidden" id="item-url-group">
+          <label for="item-url-input" class="form-label">رابط Google Maps (اختياري)</label>
+          <input
+            id="item-url-input"
+            type="url"
+            class="form-input"
+            placeholder="https://maps.google.com/..."
+            dir="ltr"
+          />
+        </div>
+
+        <div class="form-group hidden" id="item-details-group">
+          <label for="item-details-input" class="form-label" id="item-details-label">التفاصيل</label>
+          <textarea
+            id="item-details-input"
+            class="form-textarea"
+            rows="4"
+            placeholder="اكتب التفاصيل هنا..."
+          ></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="item-modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ العنصر</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="confirm-modal-title" class="modal-title">تأكيد</h3>
+        <button type="button" class="modal-close" data-close-modal="confirm-modal" aria-label="إغلاق">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-modal-message" class="confirm-message"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="confirm-modal">إلغاء</button>
+          <button type="button" id="confirm-modal-ok" class="btn btn-danger">تأكيد</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
