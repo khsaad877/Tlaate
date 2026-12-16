@@ -144,6 +144,8 @@ export class Store {
     this.data = { folders: [], items: [] };
     this.accessKeys = [];
     this.managerPin = null;
+    this.managerSessionVersion = 1;
+    this.managerUpdatedAt = null;
     this.currentFolderId = null;
     this.foldersCol = collection(db, 'folders');
     this.itemsCol = collection(db, 'items');
@@ -192,7 +194,16 @@ export class Store {
     const unsubManager = onSnapshot(
       this.managerDocRef,
       (snapshot) => {
-        this.managerPin = snapshot.exists() ? snapshot.data().pin || null : null;
+        if (snapshot.exists()) {
+          const d = snapshot.data();
+          this.managerPin = d.pin || null;
+          this.managerSessionVersion = typeof d.sessionVersion === 'number' ? d.sessionVersion : 1;
+          this.managerUpdatedAt = d.updatedAt || null;
+        } else {
+          this.managerPin = null;
+          this.managerSessionVersion = 1;
+          this.managerUpdatedAt = null;
+        }
         onUpdate?.();
       },
       (error) => {
@@ -364,7 +375,34 @@ export class Store {
   }
 
   async setManagerPin(pin) {
-    await setDoc(this.managerDocRef, { pin });
+    const now = new Date().toISOString();
+    await setDoc(this.managerDocRef, {
+      pin,
+      sessionVersion: 1,
+      updatedAt: now,
+    });
+    return 1;
+  }
+
+  async updateManagerPinAndBumpSession(newPin) {
+    const nextVersion = (this.managerSessionVersion || 1) + 1;
+    const now = new Date().toISOString();
+    await setDoc(this.managerDocRef, {
+      pin: newPin,
+      sessionVersion: nextVersion,
+      updatedAt: now,
+    });
+    return nextVersion;
+  }
+
+  async bumpManagerSessionVersion() {
+    const nextVersion = (this.managerSessionVersion || 1) + 1;
+    const now = new Date().toISOString();
+    await updateDoc(this.managerDocRef, {
+      sessionVersion: nextVersion,
+      updatedAt: now,
+    });
+    return nextVersion;
   }
 
   async addAccessKey({ name, code, role, allowedFolderId }) {

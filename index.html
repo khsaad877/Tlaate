@@ -295,9 +295,10 @@
           />
         </div>
         <p id="manager-pin-error" class="form-error hidden">الرمز السري غير صحيح</p>
+        <p id="manager-lockout-msg" class="form-error hidden"></p>
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" data-close-modal="manager-modal">إلغاء</button>
-          <button type="submit" class="btn btn-primary">تفعيل</button>
+          <button type="submit" id="manager-submit-btn" class="btn btn-primary">تفعيل</button>
         </div>
       </form>
     </div>
@@ -330,6 +331,7 @@
               <option value="view">مشاهدة فقط</option>
               <option value="edit_all">تعديل وإضافة في كل التطبيق</option>
               <option value="edit_folder">تعديل وإضافة داخل مجلد محدد فقط</option>
+              <option value="co_manager">مساعد قائد (كامل الصلاحيات)</option>
             </select>
           </div>
 
@@ -347,6 +349,31 @@
         <hr class="modal-divider" />
         <h4 class="section-title" style="margin-bottom: 10px;">مفاتيح الوصول الحالية</h4>
         <div id="access-keys-list" class="access-keys-list"></div>
+
+        <hr class="modal-divider" />
+        <section id="manager-security-section" class="manager-security-section">
+          <h4 class="section-title" style="margin-bottom: 8px;">🛡️ أمان القائد والجلسات</h4>
+          <div id="session-info-bar" class="session-info-bar"></div>
+          <form id="change-pin-form" class="change-pin-form">
+            <div class="form-group">
+              <label for="new-manager-pin-input" class="form-label">تعيين رمز قائد جديد</label>
+              <input
+                id="new-manager-pin-input"
+                type="password"
+                class="form-input"
+                placeholder="أدخل الرمز الجديد..."
+                required
+                dir="ltr"
+              />
+            </div>
+            <button type="submit" class="btn btn-primary" style="width: 100%; margin-bottom: 8px;">
+              حفظ الرمز وطرد باقي الأجهزة
+            </button>
+          </form>
+          <button type="button" id="kick-other-devices-btn" class="btn btn-danger" style="width: 100%;">
+            طرد باقي الأجهزة فوراً (بدون تغيير الرمز)
+          </button>
+        </section>
       </div>
     </div>
   </div>
@@ -367,6 +394,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Toast Notification -->
+  <div id="app-toast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <script type="module" src="js/app.js"></script>
 </body>

@@ -8,7 +8,11 @@ import {
 
 const EMOJI_OPTIONS = ['📁', '🌊', '⛰️', '🏕️', '🍽️', '🎣', '🏙️', '🚗', '☕', '🍲', '🌙', '🧭'];
 const LS_KEY_CODE = 'tlaate_access_key';
-const LS_MANAGER_PIN = 'tlaate_manager_pin';
+const LS_MANAGER_SESSION = 'tlaate_manager_session';
+const LS_PIN_ATTEMPTS = 'tlaate_pin_attempts';
+const LS_PIN_LOCK_UNTIL = 'tlaate_pin_lock_until';
+const MAX_PIN_ATTEMPTS = 5;
+const LOCKOUT_MS = 5 * 60 * 1000;
 
 export class UI {
   constructor(store) {
@@ -34,19 +38,30 @@ export class UI {
     } else {
       this.savedAccessKey = localStorage.getItem(LS_KEY_CODE) || null;
     }
-    this.savedManagerPin = localStorage.getItem(LS_MANAGER_PIN) || null;
+    try {
+      const raw = localStorage.getItem(LS_MANAGER_SESSION);
+      this.savedManagerSession = raw ? JSON.parse(raw) : null;
+    } catch {
+      this.savedManagerSession = null;
+    }
+    this.lockoutTimerId = null;
   }
 
   getPermissions() {
     const isManager = Boolean(
-      this.store.managerPin && this.savedManagerPin === this.store.managerPin
+      this.store.managerPin &&
+      this.savedManagerSession &&
+      this.savedManagerSession.pin === this.store.managerPin &&
+      this.savedManagerSession.sessionVersion === this.store.managerSessionVersion
     );
     const activeKey = !isManager && this.savedAccessKey
       ? this.store.accessKeys.find((k) => k.code === this.savedAccessKey) || null
       : null;
 
+    const isCoManager = activeKey?.role === 'co_manager';
+
     const canEditIn = (folderId) => {
-      if (isManager) return true;
+      if (isManager || isCoManager) return true;
       if (!activeKey) return false;
       if (activeKey.role === 'edit_all') return true;
       if (activeKey.role === 'edit_folder') {
@@ -63,7 +78,7 @@ export class UI {
       canAddFolderIn: (folderId) => canEditIn(folderId),
       canAddItemIn: (folderId) => Boolean(folderId) && canEditIn(folderId),
       canEditFolder: (folder) => {
-        if (isManager) return true;
+        if (isManager || isCoManager) return true;
         if (!activeKey) return false;
         if (activeKey.role === 'edit_all') return true;
         if (activeKey.role === 'edit_folder') {
@@ -75,7 +90,7 @@ export class UI {
         return false;
       },
       canDeleteFolder: (folder) => {
-        if (isManager) return true;
+        if (isManager || isCoManager) return true;
         if (!activeKey) return false;
         if (activeKey.role === 'edit_all') return folder.parentId !== null;
         if (activeKey.role === 'edit_folder') {
@@ -118,6 +133,9 @@ export class UI {
     this.managerFormEl = document.getElementById('manager-form');
     this.managerPinInput = document.getElementById('manager-pin-input');
     this.managerPinErrorEl = document.getElementById('manager-pin-error');
+    this.managerLockoutMsgEl = document.getElementById('manager-lockout-msg');
+    this.managerSubmitBtn = document.getElementById('manager-submit-btn');
+    this.appToastEl = document.getElementById('app-toast');
 
     // Permissions Modal
     this.permissionsModalEl = document.getElementById('permissions-modal');
@@ -131,6 +149,10 @@ export class UI {
     this.keyCancelEditBtn = document.getElementById('key-cancel-edit-btn');
     this.keySubmitBtn = document.getElementById('key-submit-btn');
     this.accessKeysListEl = document.getElementById('access-keys-list');
+    this.sessionInfoBarEl = document.getElementById('session-info-bar');
+    this.changePinFormEl = document.getElementById('change-pin-form');
+    this.newManagerPinInput = document.getElementById('new-manager-pin-input');
+    this.kickOtherDevicesBtn = document.getElementById('kick-other-devices-btn');
 
     // FAB
     this.fabToggleBtn = document.getElementById('fab-toggle');
@@ -261,9 +283,9 @@ export class UI {
     this.keyCancelEditBtn.addEventListener('click', () => this.resetAccessKeyForm());
 
     this.roleExitBtn.addEventListener('click', () => {
-      localStorage.removeItem(LS_MANAGER_PIN);
+      localStorage.removeItem(LS_MANAGER_SESSION);
       localStorage.removeItem(LS_KEY_CODE);
-      this.savedManagerPin = null;
+      this.savedManagerSession = null;
       this.savedAccessKey = null;
       if (window.location.search.includes('key=')) {
         const url = new URL(window.location.href);
@@ -272,6 +294,9 @@ export class UI {
       }
       this.render();
     });
+
+    this.changePinFormEl.addEventListener('submit', (e) => this.handleChangePinSubmit(e));
+    this.kickOtherDevicesBtn.addEventListener('click', () => this.handleKickOtherDevices());
   }
 
   initEmojiPicker() {
@@ -331,6 +356,18 @@ export class UI {
   }
 
   render() {
+    // Real-time session kick check if manager sessionVersion changed in Firestore
+    if (
+      this.savedManagerSession &&
+      this.store.managerPin &&
+      this.savedManagerSession.sessionVersion !== this.store.managerSessionVersion
+    ) {
+      localStorage.removeItem(LS_MANAGER_SESSION);
+      this.savedManagerSession = null;
+      this.closeModal('permissions-modal');
+      this.showToast('تم إنهاء جلسة القائد من جهاز آخر');
+    }
+
     const currentId = this.store.currentFolderId;
     const foldersById = this.store.getFoldersByIdMap();
     const perms = this.getPermissions();
@@ -366,6 +403,7 @@ export class UI {
 
     if (!this.permissionsModalEl.classList.contains('hidden')) {
       this.renderAccessKeysList();
+      this.renderSessionInfoBar();
     }
   }
 
@@ -719,6 +757,45 @@ export class UI {
     this.confirmModalEl.classList.remove('hidden');
   }
 
+  showToast(message) {
+    if (!this.appToastEl) return;
+    this.appToastEl.textContent = message;
+    this.appToastEl.classList.remove('hidden');
+    clearTimeout(this.toastTimeoutId);
+    this.toastTimeoutId = setTimeout(() => {
+      this.appToastEl.classList.add('hidden');
+    }, 4500);
+  }
+
+  saveManagerSessionLocal(pin, sessionVersion) {
+    const session = { pin, sessionVersion };
+    this.savedManagerSession = session;
+    localStorage.setItem(LS_MANAGER_SESSION, JSON.stringify(session));
+  }
+
+  updateLockoutUI() {
+    const lockUntil = Number(localStorage.getItem(LS_PIN_LOCK_UNTIL) || 0);
+    const remaining = lockUntil - Date.now();
+    if (remaining > 0) {
+      const mins = Math.floor(remaining / 60000);
+      const secs = Math.floor((remaining % 60000) / 1000);
+      const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      this.managerLockoutMsgEl.textContent = `تم قفل الدخول مؤقتاً بسبب كثرة المحاولات الخاطئة. المتبقي: ${formatted}`;
+      this.managerLockoutMsgEl.classList.remove('hidden');
+      this.managerSubmitBtn.disabled = true;
+      return true;
+    } else {
+      localStorage.removeItem(LS_PIN_LOCK_UNTIL);
+      this.managerLockoutMsgEl.classList.add('hidden');
+      this.managerSubmitBtn.disabled = false;
+      if (this.lockoutTimerId) {
+        clearInterval(this.lockoutTimerId);
+        this.lockoutTimerId = null;
+      }
+      return false;
+    }
+  }
+
   openManagerModal() {
     this.managerPinInput.value = '';
     this.managerPinErrorEl.classList.add('hidden');
@@ -730,27 +807,42 @@ export class UI {
       this.managerModalDescEl.textContent = 'أدخل رمز القائد السري للحصول على كامل الصلاحيات وإدارة مفاتيح الوصول.';
     }
     this.managerModalEl.classList.remove('hidden');
+    if (this.updateLockoutUI() && !this.lockoutTimerId) {
+      this.lockoutTimerId = setInterval(() => this.updateLockoutUI(), 1000);
+    }
     this.managerPinInput.focus();
   }
 
   async handleManagerSubmit(e) {
     e.preventDefault();
+    if (this.updateLockoutUI()) return;
+
     const pin = this.managerPinInput.value.trim();
     if (!pin) return;
 
     if (!this.store.managerPin) {
-      await this.store.setManagerPin(pin);
-      localStorage.setItem(LS_MANAGER_PIN, pin);
-      this.savedManagerPin = pin;
+      const version = await this.store.setManagerPin(pin);
+      localStorage.removeItem(LS_PIN_ATTEMPTS);
+      this.saveManagerSessionLocal(pin, version);
       this.closeModal('manager-modal');
       this.render();
     } else if (pin === this.store.managerPin) {
-      localStorage.setItem(LS_MANAGER_PIN, pin);
-      this.savedManagerPin = pin;
+      localStorage.removeItem(LS_PIN_ATTEMPTS);
+      this.saveManagerSessionLocal(pin, this.store.managerSessionVersion);
       this.closeModal('manager-modal');
       this.render();
     } else {
+      const attempts = Number(localStorage.getItem(LS_PIN_ATTEMPTS) || 0) + 1;
+      localStorage.setItem(LS_PIN_ATTEMPTS, String(attempts));
       this.managerPinErrorEl.classList.remove('hidden');
+      if (attempts >= MAX_PIN_ATTEMPTS) {
+        localStorage.setItem(LS_PIN_LOCK_UNTIL, String(Date.now() + LOCKOUT_MS));
+        localStorage.removeItem(LS_PIN_ATTEMPTS);
+        this.updateLockoutUI();
+        if (!this.lockoutTimerId) {
+          this.lockoutTimerId = setInterval(() => this.updateLockoutUI(), 1000);
+        }
+      }
     }
   }
 
@@ -758,7 +850,38 @@ export class UI {
     this.resetAccessKeyForm();
     this.populateFolderSelect();
     this.renderAccessKeysList();
+    this.renderSessionInfoBar();
     this.permissionsModalEl.classList.remove('hidden');
+  }
+
+  renderSessionInfoBar() {
+    if (!this.sessionInfoBarEl) return;
+    const version = this.store.managerSessionVersion || 1;
+    const updatedStr = this.store.managerUpdatedAt
+      ? new Date(this.store.managerUpdatedAt).toLocaleString('ar-SA')
+      : 'غير متوفر';
+    this.sessionInfoBarEl.innerHTML = `
+      <div><strong>الجلسة الحالية:</strong> #${version}</div>
+      <div><strong>آخر تحديث للرمز:</strong> ${this.escapeHtml(updatedStr)}</div>
+    `;
+  }
+
+  async handleChangePinSubmit(e) {
+    e.preventDefault();
+    const newPin = this.newManagerPinInput.value.trim();
+    if (!newPin) return;
+    const nextVersion = await this.store.updateManagerPinAndBumpSession(newPin);
+    this.saveManagerSessionLocal(newPin, nextVersion);
+    this.newManagerPinInput.value = '';
+    this.showToast('تم حفظ الرمز الجديد وطرد باقي الأجهزة');
+    this.render();
+  }
+
+  async handleKickOtherDevices() {
+    const nextVersion = await this.store.bumpManagerSessionVersion();
+    this.saveManagerSessionLocal(this.store.managerPin, nextVersion);
+    this.showToast('تم طرد باقي الأجهزة فوراً');
+    this.render();
   }
 
   populateFolderSelect() {
@@ -811,6 +934,7 @@ export class UI {
       view: 'مشاهدة فقط',
       edit_all: 'تعديل الكل',
       edit_folder: 'تعديل مجلد محدد',
+      co_manager: 'مساعد قائد',
     };
 
     for (const k of this.store.accessKeys) {
