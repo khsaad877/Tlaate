@@ -34,6 +34,8 @@ export class UI {
     this.itemsListEl = document.getElementById('items-list');
     this.emptyStateEl = document.getElementById('empty-state');
     this.resetDataBtn = document.getElementById('reset-data-btn');
+    this.cloudStatusEl = document.getElementById('cloud-status');
+    this.cloudStatusTextEl = document.getElementById('cloud-status-text');
 
     // FAB
     this.fabToggleBtn = document.getElementById('fab-toggle');
@@ -412,6 +414,20 @@ export class UI {
       });
 
       this.itemsListEl.appendChild(card);
+    }
+  }
+
+  setCloudStatus(status) {
+    if (!this.cloudStatusEl || !this.cloudStatusTextEl) return;
+    this.cloudStatusEl.classList.remove('connecting', 'connected', 'error');
+    this.cloudStatusEl.classList.add(status);
+
+    if (status === 'connected') {
+      this.cloudStatusTextEl.textContent = 'متصل بالسحابة';
+    } else if (status === 'error') {
+      this.cloudStatusTextEl.textContent = 'تعذر الاتصال';
+    } else {
+      this.cloudStatusTextEl.textContent = 'جاري الاتصال...';
     }
   }
 

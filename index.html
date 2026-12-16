@@ -11,6 +11,14 @@
     rel="stylesheet"
   />
   <link rel="stylesheet" href="css/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "firebase/app": "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js",
+        "firebase/firestore": "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="app-shell">
@@ -49,6 +57,10 @@
             <p class="brand-subtitle">عزبتك، وجهاتك، ومطاعمك المفضلة في مكان واحد</p>
           </div>
         </a>
+        <div id="cloud-status" class="cloud-status connecting" aria-live="polite">
+          <span class="cloud-dot" aria-hidden="true"></span>
+          <span id="cloud-status-text">جاري الاتصال...</span>
+        </div>
       </div>
     </header>
 

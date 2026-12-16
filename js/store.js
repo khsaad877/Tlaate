@@ -1,4 +1,14 @@
-const STORAGE_KEY = 'tlaate_app_data_v1';
+import {
+  collection,
+  onSnapshot,
+  doc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  writeBatch,
+  getDocs,
+} from 'firebase/firestore';
+import { db } from './firebase.js';
 
 function createId(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -131,39 +141,76 @@ export function getSeedData() {
 
 export class Store {
   constructor() {
-    this.data = this.load();
+    this.data = { folders: [], items: [] };
     this.currentFolderId = null;
+    this.foldersCol = collection(db, 'folders');
+    this.itemsCol = collection(db, 'items');
+    this.unsubscribers = [];
   }
 
-  load() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.folders) && Array.isArray(parsed.items)) {
-          return parsed;
-        }
+  subscribe(onUpdate, onStatusChange) {
+    let foldersReady = false;
+    let itemsReady = false;
+
+    const notifyIfReady = () => {
+      if (foldersReady && itemsReady) {
+        onStatusChange?.('connected');
       }
-    } catch {
-      // Fallback to seed data if storage is corrupted or unavailable
-    }
+      onUpdate?.();
+    };
+
+    const unsubFolders = onSnapshot(
+      this.foldersCol,
+      (snapshot) => {
+        this.data.folders = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        foldersReady = true;
+        notifyIfReady();
+      },
+      (error) => {
+        console.error('Firestore folders listener error:', error);
+        onStatusChange?.('error');
+      }
+    );
+
+    const unsubItems = onSnapshot(
+      this.itemsCol,
+      (snapshot) => {
+        this.data.items = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        itemsReady = true;
+        notifyIfReady();
+      },
+      (error) => {
+        console.error('Firestore items listener error:', error);
+        onStatusChange?.('error');
+      }
+    );
+
+    this.unsubscribers = [unsubFolders, unsubItems];
+  }
+
+  async resetToSeed() {
+    const batch = writeBatch(db);
+
+    const [foldersSnap, itemsSnap] = await Promise.all([
+      getDocs(this.foldersCol),
+      getDocs(this.itemsCol),
+    ]);
+
+    foldersSnap.forEach((d) => batch.delete(d.ref));
+    itemsSnap.forEach((d) => batch.delete(d.ref));
+
     const seed = getSeedData();
-    this.save(seed);
-    return seed;
-  }
-
-  save(data = this.data) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // Ignore storage quota errors
+    for (const f of seed.folders) {
+      const { id, ...rest } = f;
+      batch.set(doc(this.foldersCol, id), rest);
     }
-  }
+    for (const i of seed.items) {
+      const { id, ...rest } = i;
+      batch.set(doc(this.itemsCol, id), rest);
+    }
 
-  resetToSeed() {
-    this.data = getSeedData();
     this.currentFolderId = null;
-    this.save();
+    await batch.commit();
   }
 
   getFoldersByIdMap() {
@@ -179,7 +226,7 @@ export class Store {
   }
 
   getChildFolders(parentId) {
-    return this.data.folders.filter((f) => f.parentId === parentId);
+    return this.data.folders.filter((f) => (f.parentId || null) === (parentId || null));
   }
 
   getItems(folderId) {
@@ -206,30 +253,27 @@ export class Store {
     return trail;
   }
 
-  addFolder({ parentId, name, emoji, themeColor }) {
+  async addFolder({ parentId, name, emoji, themeColor }) {
+    const id = createId('f');
     const folder = {
-      id: createId('f'),
       parentId: parentId || null,
       name: name.trim(),
       emoji: (emoji || '📁').trim(),
       themeColor: themeColor || null,
     };
-    this.data.folders.push(folder);
-    this.save();
-    return folder;
+    await setDoc(doc(this.foldersCol, id), folder);
+    return { id, ...folder };
   }
 
-  updateFolder(id, { name, emoji, themeColor }) {
-    const folder = this.getFolder(id);
-    if (!folder) return null;
-    folder.name = name.trim();
-    folder.emoji = (emoji || '📁').trim();
-    folder.themeColor = themeColor || null;
-    this.save();
-    return folder;
+  async updateFolder(id, { name, emoji, themeColor }) {
+    await updateDoc(doc(this.foldersCol, id), {
+      name: name.trim(),
+      emoji: (emoji || '📁').trim(),
+      themeColor: themeColor || null,
+    });
   }
 
-  deleteFolder(id) {
+  async deleteFolder(id) {
     const toDelete = new Set([id]);
     let added = true;
     while (added) {
@@ -242,17 +286,25 @@ export class Store {
       }
     }
 
-    this.data.folders = this.data.folders.filter((f) => !toDelete.has(f.id));
-    this.data.items = this.data.items.filter((i) => !toDelete.has(i.folderId));
+    const batch = writeBatch(db);
+    for (const folderId of toDelete) {
+      batch.delete(doc(this.foldersCol, folderId));
+    }
+    for (const item of this.data.items) {
+      if (toDelete.has(item.folderId)) {
+        batch.delete(doc(this.itemsCol, item.id));
+      }
+    }
+
     if (this.currentFolderId && toDelete.has(this.currentFolderId)) {
       this.currentFolderId = null;
     }
-    this.save();
+    await batch.commit();
   }
 
-  addItem({ folderId, type, title, details, url }) {
+  async addItem({ folderId, type, title, details, url }) {
+    const id = createId('i');
     const item = {
-      id: createId('i'),
       folderId,
       type,
       title: title.trim(),
@@ -260,32 +312,28 @@ export class Store {
       url: (url || '').trim(),
       checked: false,
     };
-    this.data.items.push(item);
-    this.save();
-    return item;
+    await setDoc(doc(this.itemsCol, id), item);
+    return { id, ...item };
   }
 
-  updateItem(id, { type, title, details, url }) {
+  async updateItem(id, { type, title, details, url }) {
+    await updateDoc(doc(this.itemsCol, id), {
+      type,
+      title: title.trim(),
+      details: (details || '').trim(),
+      url: (url || '').trim(),
+    });
+  }
+
+  async toggleItem(id) {
     const item = this.data.items.find((i) => i.id === id);
-    if (!item) return null;
-    item.type = type;
-    item.title = title.trim();
-    item.details = (details || '').trim();
-    item.url = (url || '').trim();
-    this.save();
-    return item;
+    if (!item) return;
+    await updateDoc(doc(this.itemsCol, id), {
+      checked: !item.checked,
+    });
   }
 
-  toggleItem(id) {
-    const item = this.data.items.find((i) => i.id === id);
-    if (!item) return null;
-    item.checked = !item.checked;
-    this.save();
-    return item;
-  }
-
-  deleteItem(id) {
-    this.data.items = this.data.items.filter((i) => i.id !== id);
-    this.save();
+  async deleteItem(id) {
+    await deleteDoc(doc(this.itemsCol, id));
   }
 }
